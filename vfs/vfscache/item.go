@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
+	"strings"
 	"sync"
 	"time"
 
@@ -758,6 +760,14 @@ func (item *Item) closeAfterGrace() {
 	}
 }
 
+// finderMetadata reports an AppleDouble sidecar (._*) or a Finder .DS_Store.
+// macOS creates these on FUSE-T mounts. Exclude filters hide them from
+// listings but do not stop a newly created file from being uploaded.
+func finderMetadata(name string) bool {
+	base := path.Base(name)
+	return base == ".DS_Store" || strings.HasPrefix(base, "._")
+}
+
 // _actualClose performs the actual close operations on the item.
 //
 // Call with item.mu held. May temporarily unlock item.mu.
@@ -828,6 +838,11 @@ func (item *Item) _actualClose(storeFn StoreFn, syncWriteBack bool) (err error) 
 	}
 
 	// upload the file to backing store if changed
+	if item.info.Dirty && finderMetadata(item.name) {
+		fs.Debugf(item.name, "vfs cache: skipping Finder metadata upload")
+		item.info.Dirty = false
+		checkErr(item._save())
+	}
 	if item.info.Dirty {
 		fs.Infof(item.name, "vfs cache: queuing for upload in %v", item.c.opt.WriteBack)
 		if syncWriteBack {

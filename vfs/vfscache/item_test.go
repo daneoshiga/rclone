@@ -122,6 +122,30 @@ func TestItemDirty(t *testing.T) {
 	checkObject(t, r, "potato", "hello")
 }
 
+func TestItemCloseSkipsFinderMetadata(t *testing.T) {
+	r, c := newItemTestCache(t)
+	for _, remote := range []string{"._sidecar", "dir/._sidecar", ".DS_Store", "dir/.DS_Store"} {
+		t.Run(remote, func(t *testing.T) {
+			item, _ := c.get(remote)
+			require.NoError(t, item.Open(nil))
+			n, err := item.WriteAt([]byte("meta"), 0)
+			require.NoError(t, err)
+			assert.Equal(t, 4, n)
+			assert.True(t, item.IsDirty())
+
+			called := false
+			require.NoError(t, item.Close(func(fs.Object) {
+				called = true
+			}))
+			assert.False(t, called)
+			assert.False(t, item.IsDirty())
+
+			_, err = r.Fremote.NewObject(context.Background(), remote)
+			assert.ErrorIs(t, err, fs.ErrorObjectNotFound)
+		})
+	}
+}
+
 func TestItemSync(t *testing.T) {
 	_, c := newItemTestCache(t)
 	item, _ := c.get("potato")
